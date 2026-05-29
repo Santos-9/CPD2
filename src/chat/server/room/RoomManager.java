@@ -20,7 +20,11 @@ public class RoomManager {
     }
 
     public Room createRoom(String name, boolean isAI) {
-        Room newRoom = isAI ? new AIRoom(name) : new Room(name);
+        return createRoom(name, isAI, null);
+    }
+
+    public Room createRoom(String name, boolean isAI, String prompt) {
+        Room newRoom = isAI ? new AIRoom(name, prompt) : new Room(name);
         Room existing = rooms.computeIfAbsent(name, k -> newRoom);
         return existing == newRoom ? newRoom : null;
     }

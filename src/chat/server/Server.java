@@ -31,8 +31,8 @@ public class Server {
         connectedClients.put(username, handler);
     }
 
-    public void unregisterClient(String username) {
-        connectedClients.remove(username);
+    public void unregisterClient(String username, ClientHandler handler) {
+        connectedClients.remove(username, handler);
     }
 
     public boolean isUserConnected(String username) {

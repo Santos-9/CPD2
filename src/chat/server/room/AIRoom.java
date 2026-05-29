@@ -17,10 +17,16 @@ public class AIRoom extends Room {
 
     private static final String AI_BOT_NAME = "AI-Bot";
     private final OllamaClient ollama;
+    private final String prompt;
 
     public AIRoom(String name) {
+        this(name, null);
+    }
+
+    public AIRoom(String name, String prompt) {
         super(name, true);
         this.ollama = new OllamaClient();
+        this.prompt = prompt;
     }
 
     @Override
@@ -39,7 +45,7 @@ public class AIRoom extends Room {
                         .map(m -> m.sender() + ": " + m.content())
                         .collect(Collectors.joining("\n"));
 
-                    String response = ollama.chat(context, msg.content());
+                    String response = ollama.chat(prompt, context, msg.content());
                     if (response != null && !response.isBlank()) {
                         Message aiMsg = Message.text(AI_BOT_NAME, getName(), response);
                         super.broadcast(aiMsg);

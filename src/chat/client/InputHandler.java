@@ -57,19 +57,45 @@ public class InputHandler {
             }
             case "/create" -> {
                 if (arg.isEmpty()) {
-                    System.out.println("Uso: /create <sala> [ai]");
+                    System.out.println("Uso: /create <sala> [ai] [prompt]");
                     return true;
                 }
                 String[] createParts = arg.split("\\s+");
                 String roomName;
                 String roomType = "";
-                if (createParts.length >= 2 && createParts[createParts.length - 1].equalsIgnoreCase("ai")) {
-                    roomName = arg.substring(0, arg.lastIndexOf(createParts[createParts.length - 1])).trim();
+                String prompt = "";
+
+                int aiIndex = -1;
+                for (int i = 0; i < createParts.length; i++) {
+                    if (createParts[i].equalsIgnoreCase("ai")) {
+                        aiIndex = i;
+                        break;
+                    }
+                }
+
+                if (aiIndex != -1) {
+                    // Reconstruct room name from everything before "ai"
+                    StringBuilder nameBuilder = new StringBuilder();
+                    for (int i = 0; i < aiIndex; i++) {
+                        if (i > 0) nameBuilder.append(" ");
+                        nameBuilder.append(createParts[i]);
+                    }
+                    roomName = nameBuilder.toString().trim();
                     roomType = "|ai";
+
+                    // Everything after "ai" is the prompt
+                    StringBuilder promptBuilder = new StringBuilder();
+                    for (int i = aiIndex + 1; i < createParts.length; i++) {
+                        if (i > aiIndex + 1) promptBuilder.append(" ");
+                        promptBuilder.append(createParts[i]);
+                    }
+                    if (promptBuilder.length() > 0) {
+                        prompt = "|" + promptBuilder.toString();
+                    }
                 } else {
                     roomName = arg;
                 }
-                connection.send(Message.of(MessageType.CREATE_ROOM, null, null, roomName + roomType));
+                connection.send(Message.of(MessageType.CREATE_ROOM, null, null, roomName + roomType + prompt));
             }
             case "/rooms" -> {
                 connection.send(Message.of(MessageType.ROOM_LIST));
@@ -113,7 +139,7 @@ public class InputHandler {
         System.out.println("╠══════════════════════════════════════════╣");
         System.out.println("║  /join <sala>       Entrar numa sala      ║");
         System.out.println("║  /leave [sala]      Sair de uma sala      ║");
-        System.out.println("║  /create <nome> [ai] Criar sala          ║");
+        System.out.println("║  /create <n> [ai] [p] Criar sala          ║");
         System.out.println("║  /rooms             Listar salas          ║");
         System.out.println("║  /room [sala]       Ver/mudar sala ativa  ║");
         System.out.println("║  /help              Mostrar ajuda         ║");

@@ -26,6 +26,7 @@ public class ConnectionManager {
     private volatile boolean reconnecting = false;
 
     private final ReentrantLock sendLock = new ReentrantLock();
+    private final ReentrantLock reconnectLock = new ReentrantLock();
 
     private static final int MAX_RECONNECT_ATTEMPTS = 10;
     private static final int RECONNECT_DELAY_MS = 2000;
@@ -83,54 +84,59 @@ public class ConnectionManager {
     /**
      * Reconexão automática após queda de conexão (cliente fica vivo).
      */
-    public synchronized boolean reconnect() {
-        if (reconnecting) return false;
-        reconnecting = true;
-        connected = false;
-
-        System.out.println("\n[Conexão perdida] A tentar reconectar...");
-
+    public boolean reconnect() {
+        reconnectLock.lock();
         try {
-            try { if (socket != null) socket.close(); } catch (IOException ignored) {}
+            if (reconnecting) return false;
+            reconnecting = true;
+            connected = false;
 
-            for (int attempt = 1; attempt <= MAX_RECONNECT_ATTEMPTS; attempt++) {
-                try {
-                    Thread.sleep(RECONNECT_DELAY_MS * attempt);
-                    System.out.println("  Tentativa " + attempt + "/" + MAX_RECONNECT_ATTEMPTS + "...");
+            System.out.println("\n[Conexão perdida] A tentar reconectar...");
 
-                    socket = new Socket(host, port);
-                    reader = Protocol.reader(socket);
-                    writer = Protocol.writer(socket);
+            try {
+                try { if (socket != null) socket.close(); } catch (IOException ignored) {}
 
-                    if (token != null) {
-                        Protocol.send(writer, Message.of(MessageType.RECONNECT, token));
-                        Message response = Protocol.receive(reader);
+                for (int attempt = 1; attempt <= MAX_RECONNECT_ATTEMPTS; attempt++) {
+                    try {
+                        Thread.sleep(RECONNECT_DELAY_MS * attempt);
+                        System.out.println("  Tentativa " + attempt + "/" + MAX_RECONNECT_ATTEMPTS + "...");
 
-                        if (response != null && response.type() == MessageType.AUTH_OK) {
-                            this.token = response.content();
-                            connected = true;
-                            saveSession();
-                            System.out.println("  Reconectado com sucesso!");
-                            return true;
+                        socket = new Socket(host, port);
+                        reader = Protocol.reader(socket);
+                        writer = Protocol.writer(socket);
+
+                        if (token != null) {
+                            Protocol.send(writer, Message.of(MessageType.RECONNECT, token));
+                            Message response = Protocol.receive(reader);
+
+                            if (response != null && response.type() == MessageType.AUTH_OK) {
+                                this.token = response.content();
+                                connected = true;
+                                saveSession();
+                                System.out.println("  Reconectado com sucesso!");
+                                return true;
+                            } else {
+                                System.out.println("  Token rejeitado pelo servidor.");
+                                try { socket.close(); } catch (IOException ignored) {}
+                                return false;
+                            }
                         } else {
-                            System.out.println("  Token rejeitado pelo servidor.");
-                            try { socket.close(); } catch (IOException ignored) {}
+                            System.out.println("  Sem token — necessário novo login.");
                             return false;
                         }
-                    } else {
-                        System.out.println("  Sem token — necessário novo login.");
-                        return false;
+
+                    } catch (Exception e) {
+                        System.out.println("  Falhou: " + e.getMessage());
                     }
-
-                } catch (Exception e) {
-                    System.out.println("  Falhou: " + e.getMessage());
                 }
-            }
 
-            System.out.println("Não foi possível reconectar após " + MAX_RECONNECT_ATTEMPTS + " tentativas.");
-            return false;
+                System.out.println("Não foi possível reconectar após " + MAX_RECONNECT_ATTEMPTS + " tentativas.");
+                return false;
+            } finally {
+                reconnecting = false;
+            }
         } finally {
-            reconnecting = false;
+            reconnectLock.unlock();
         }
     }
 

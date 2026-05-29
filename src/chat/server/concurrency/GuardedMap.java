@@ -44,6 +44,15 @@ public class GuardedMap<K, V> {
         }
     }
 
+    public boolean remove(K key, V value) {
+        rwLock.writeLock().lock();
+        try {
+            return map.remove(key, value);
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
     public boolean containsKey(K key) {
         rwLock.readLock().lock();
         try {

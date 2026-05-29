@@ -51,6 +51,9 @@ public class Client {
             inputHandler = new InputHandler(connection);
             outputHandler = new OutputHandler(connection, this);
             Thread.startVirtualThread(outputHandler::run);
+            
+            // Requisitar a lista de salas após a autenticação bem-sucedida
+            connection.send(Message.of(MessageType.ROOM_LIST));
 
             System.out.println("\nEscreva /help para ver os comandos.\n");
             BufferedReader stdin = new BufferedReader(new InputStreamReader(System.in));

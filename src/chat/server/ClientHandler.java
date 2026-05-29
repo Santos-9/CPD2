@@ -11,6 +11,7 @@ import chat.server.room.RoomManager;
 import java.io.*;
 import java.net.Socket;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Gere uma conexão de cliente.
@@ -37,6 +38,7 @@ public class ClientHandler {
     private volatile String username;
     private volatile boolean running = true;
     private Thread writerThread;
+    private final ReentrantLock writerLock = new ReentrantLock();
 
     public ClientHandler(Socket socket, AuthManager authManager, TokenManager tokenManager,
                          RoomManager roomManager, Server server) {
@@ -88,61 +90,65 @@ public class ClientHandler {
                         continue;
                     }
                     if (authManager.authenticate(parts[0], parts[1])) {
-                        this.username = parts[0];
-                        if (server.isUserConnected(username)) {
-                            sendDirect(Message.authFail("Utilizador já conectado"));
-                            this.username = null;
-                            continue;
-                        }
-                        String token = tokenManager.createToken(username);
-                        server.registerClient(username, this);
-                        sendDirect(Message.authOk(token));
-                        System.out.println("[Server] Login: " + username);
-                        return true;
-                    } else {
-                        sendDirect(Message.authFail("Username ou password inválidos"));
-                    }
-                }
-                case REGISTER -> {
-                    String[] parts = parseCredentials(msg.content());
-                    if (parts == null) {
-                        sendDirect(Message.authFail("Formato de credenciais inválido"));
+                    this.username = parts[0];
+                    if (server.isUserConnected(username)) {
+                        // Encontrar o handler antigo e avisar? Por agora apenas desconecta o novo se já houver um
+                        // Mas na reconexão (abaixo) nós substituímos.
+                        sendDirect(Message.authFail("Utilizador já conectado"));
+                        this.username = null;
                         continue;
                     }
-                    if (authManager.register(parts[0], parts[1])) {
-                        this.username = parts[0];
-                        String token = tokenManager.createToken(username);
-                        server.registerClient(username, this);
-                        sendDirect(Message.authOk(token));
-                        System.out.println("[Server] Registo: " + username);
-                        return true;
+                    String token = tokenManager.createToken(username);
+                    server.registerClient(username, this);
+                    sendDirect(Message.authOk(token));
+                    System.out.println("[Server] Login: " + username);
+                    return true;
                     } else {
-                        sendDirect(Message.authFail("Username já existe"));
+                    sendDirect(Message.authFail("Username ou password inválidos"));
                     }
-                }
-                case RECONNECT -> {
+                    }
+                    case REGISTER -> {
+                    String[] parts = parseCredentials(msg.content());
+                    if (parts == null) {
+                    sendDirect(Message.authFail("Formato de credenciais inválido"));
+                    continue;
+                    }
+                    if (authManager.register(parts[0], parts[1])) {
+                    this.username = parts[0];
+                    String token = tokenManager.createToken(username);
+                    server.registerClient(username, this);
+                    sendDirect(Message.authOk(token));
+                    System.out.println("[Server] Registo: " + username);
+                    return true;
+                    } else {
+                    sendDirect(Message.authFail("Username já existe"));
+                    }
+                    }
+                    case RECONNECT -> {
                     String token = msg.content();
                     SessionInfo session = tokenManager.validateAndRotate(token);
                     if (session != null) {
-                        this.username = session.getUsername();
-                        server.unregisterClient(username);
-                        server.registerClient(username, this);
-                        sendDirect(Message.authOk(session.getToken()));
+                    this.username = session.getUsername();
+                    // Importante: unregister o handler anterior se existir
+                    // Mas aqui não temos a referência ao handler antigo facilmente sem expor o GuardedMap.
+                    // O registerClient já substitui no mapa.
+                    server.registerClient(username, this);
+                    sendDirect(Message.authOk(session.getToken()));
 
-                        for (String roomName : session.getRooms()) {
-                            Room room = roomManager.getRoom(roomName);
-                            if (room != null) {
-                                room.join(username, this);
-                                sendDirect(Message.of(MessageType.JOIN, username, roomName, "Reconectado"));
-                            }
+                    for (String roomName : session.getRooms()) {
+                        Room room = roomManager.getRoom(roomName);
+                        if (room != null) {
+                            room.join(username, this);
+                            sendDirect(Message.of(MessageType.JOIN, username, roomName, "Reconectado"));
                         }
-
-                        System.out.println("[Server] Reconexão: " + username);
-                        return true;
-                    } else {
-                        sendDirect(Message.authFail("Token inválido ou expirado"));
                     }
-                }
+
+                    System.out.println("[Server] Reconexão: " + username);
+                    return true;
+                    } else {
+                    sendDirect(Message.authFail("Token inválido ou expirado"));
+                    }
+                    }
                 default -> sendDirect(Message.error("Faça LOGIN, REGISTER ou RECONNECT primeiro"));
             }
         }
@@ -238,17 +244,19 @@ public class ClientHandler {
             return;
         }
 
-        String[] parts = content.split("\\|", 2);
+        String[] parts = content.split("\\|", 3);
         String roomName = parts[0].trim();
         boolean isAI = parts.length > 1 && parts[1].trim().equalsIgnoreCase("ai");
+        String prompt = (parts.length > 2) ? parts[2].trim() : null;
 
-        Room room = roomManager.createRoom(roomName, isAI);
+        Room room = roomManager.createRoom(roomName, isAI, prompt);
         if (room == null) {
             enqueue(Message.error("Sala '" + roomName + "' já existe"));
         } else {
             enqueue(Message.of(MessageType.CREATE_ROOM, null, roomName,
                 "Sala '" + roomName + "' criada" + (isAI ? " (AI)" : "")));
-            System.out.println("[Server] Sala criada: " + roomName + (isAI ? " (AI)" : "") + " por " + username);
+            System.out.println("[Server] Sala criada: " + roomName + (isAI ? " (AI)" : "") +
+                (prompt != null ? " [Prompt: " + prompt + "]" : "") + " por " + username);
         }
     }
 
@@ -268,8 +276,11 @@ public class ClientHandler {
 
     private void sendDirect(Message msg) {
         try {
-            synchronized (writer) {
+            writerLock.lock();
+            try {
                 Protocol.send(writer, msg);
+            } finally {
+                writerLock.unlock();
             }
         } catch (IOException e) {
             System.err.println("[Server] Erro ao enviar para " + username + ": " + e.getMessage());
@@ -282,8 +293,11 @@ public class ClientHandler {
             while (running) {
                 Message msg = outQueue.dequeue();
                 if (msg == null) break;
-                synchronized (writer) {
+                writerLock.lock();
+                try {
                     Protocol.send(writer, msg);
+                } finally {
+                    writerLock.unlock();
                 }
             }
         } catch (Exception e) {
@@ -306,7 +320,7 @@ public class ClientHandler {
                         username + " desconectou-se"));
                 }
             }
-            server.unregisterClient(username);
+            server.unregisterClient(username, this);
         }
 
         try { socket.close(); } catch (IOException ignored) {}

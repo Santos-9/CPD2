@@ -32,8 +32,8 @@ public class OllamaClient {
                 .build();
     }
 
-    public String chat(String context, String userMessage) throws IOException, InterruptedException {
-        String prompt = buildPrompt(context, userMessage);
+    public String chat(String systemPrompt, String context, String userMessage) throws IOException, InterruptedException {
+        String prompt = buildPrompt(systemPrompt, context, userMessage);
         String jsonBody = buildJsonBody(prompt);
 
         System.out.println("[OllamaClient] A enviar pedido ao modelo '" + model + "'...");
@@ -62,16 +62,26 @@ public class OllamaClient {
         return parseResponse(body);
     }
 
-    private String buildPrompt(String context, String userMessage) {
+    private String buildPrompt(String systemPrompt, String context, String userMessage) {
         StringBuilder sb = new StringBuilder();
-        sb.append("You are a helpful assistant in a chat room. ");
-        sb.append("Here is the recent conversation:\n\n");
+        
+        sb.append("### Instructions: ");
+        if (systemPrompt != null && !systemPrompt.isBlank()) {
+            sb.append(systemPrompt);
+        } else {
+            sb.append("You are a helpful assistant in a chat room. Help the users.");
+        }
+        sb.append("\n\n");
+
         if (context != null && !context.isBlank()) {
+            sb.append("### Recent Conversation History:\n");
             sb.append(context);
             sb.append("\n\n");
         }
-        sb.append("User: ").append(userMessage).append("\n");
-        sb.append("Assistant:");
+
+        sb.append("### Task: Respond to the message below as 'AI-Bot'.\n");
+        sb.append("User Message: ").append(userMessage).append("\n");
+        sb.append("AI-Bot:");
         return sb.toString();
     }
 
