@@ -1,0 +1,13 @@
+# Build artifacts
+out/
+bin/
+*.class
+
+# Temporary data files
+users.dat
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.DS_Store
